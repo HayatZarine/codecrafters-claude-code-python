@@ -69,7 +69,7 @@ def main():
     
 
     def Read(filepath):
-        with open(filepath, "r") as file:
+        with open(filepath, "Read") as file:
             content = file.read()
     return content
 
