@@ -6,6 +6,7 @@ import json
 
 from openai import OpenAI
 
+
 API_KEY = os.getenv("OPENROUTER_API_KEY")
 BASE_URL = os.getenv("OPENROUTER_BASE_URL", default="https://openrouter.ai/api/v1")
 
@@ -83,7 +84,16 @@ def main():
                             "content": result,
                         }
                     )
-
+            if tc.function.name == "Write":
+                with open(args_dict["file_path"], "w") as f:
+                    f.write(args_dict["content"])
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tc.id,
+                            "content": f"Wrote to {args_dict['file_path']}",
+                        }
+                    )
 
 if __name__ == "__main__":
     main()
