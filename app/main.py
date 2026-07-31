@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import sys
+import subprocess
 
 from openai import OpenAI
 
@@ -51,6 +52,23 @@ TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "Bash",
+            "description": "Execute a shell command",
+            "parameters": {
+                "type": "object",
+                "required": ["command"],
+                "properties": {
+                    "command": {
+                        "type": "string",
+                        "description": "The command to execute",
+                    }
+                },
+            },
+        },
+    },
 ]
 
 
@@ -78,6 +96,10 @@ def run_tool(name, arguments):
         except Exception as e:
             print(f"Error writing file {file_path}: {e}", file=sys.stderr)
             return f"Error writing file {file_path}: {e}"
+    elif name == "Bash":
+        command = arguments.get("command")
+        result = subprocess.run(command, shell=True, capture_output=True, text=True)
+        return "stdout: " + result.stdout + "\nstderr: " + result.stderr
 
     return f"Error: unknown tool {name}"
 
