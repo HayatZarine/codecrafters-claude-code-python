@@ -44,15 +44,10 @@ def main():
             }
         ],
     )
-
-    if not chat.choices or len(chat.choices) == 0:
-        raise RuntimeError("no choices in response")
-
-    # You can use print statements as follows for debugging, they'll be visible when running tests.
-    print("Logs from your program will appear here!", file=sys.stderr)
-
-    # TODO: Uncomment the following line to pass the first stage
-    messages = chat.choices[0].message
+        if not chat.choices or len(chat.choices) == 0:
+            raise RuntimeError("no choices in response")
+        print("Logs from your program will appear here!", file=sys.stderr)
+        messages = chat.choices[0].message
     if messages.tool_calls:
         argument = json.loads(messages.tool_calls[0].function.arguments)
         file_path = argument["file_path"]
