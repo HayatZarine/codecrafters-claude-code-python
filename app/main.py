@@ -1,14 +1,86 @@
 import argparse
+import json
 import os
 import sys
-import json
 
-
+from dotenv import load_dotenv
 from openai import OpenAI
 
+load_dotenv()
 
 API_KEY = os.getenv("OPENROUTER_API_KEY")
 BASE_URL = os.getenv("OPENROUTER_BASE_URL", default="https://openrouter.ai/api/v1")
+
+MAX_TURNS = 10
+
+TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "Read",
+            "description": "Read and return the contents of a file",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "file_path": {
+                        "type": "string",
+                        "description": "The path to the file to read",
+                    }
+                },
+                "required": ["file_path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "Write",
+            "description": "Write content to a file",
+            "parameters": {
+                "type": "object",
+                "required": ["file_path", "content"],
+                "properties": {
+                    "file_path": {
+                        "type": "string",
+                        "description": "The path of the file to write to",
+                    },
+                    "content": {
+                        "type": "string",
+                        "description": "The content to write to the file",
+                    },
+                },
+            },
+        },
+    },
+]
+
+
+def run_tool(name, arguments):
+    """Execute a tool call and return its result as a string for the model."""
+    file_path = arguments.get("file_path")
+
+    if name == "Read":
+        try:
+            with open(file_path, "r") as f:
+                return f.read()
+        except Exception as e:
+            print(f"Error reading file {file_path}: {e}", file=sys.stderr)
+            return f"Error reading file {file_path}: {e}"
+
+    if name == "Write":
+        content = arguments.get("content", "")
+        try:
+            parent = os.path.dirname(file_path)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with open(file_path, "w") as f:
+                f.write(content)
+            return f"Wrote {len(content)} bytes to {file_path}"
+        except Exception as e:
+            print(f"Error writing file {file_path}: {e}", file=sys.stderr)
+            return f"Error writing file {file_path}: {e}"
+
+    return f"Error: unknown tool {name}"
 
 
 def main():
@@ -20,80 +92,44 @@ def main():
         raise RuntimeError("OPENROUTER_API_KEY is not set")
 
     client = OpenAI(api_key=API_KEY, base_url=BASE_URL)
+
+    # You can use print statements as follows for debugging, they'll be visible when running tests.
+    print("Logs from your program will appear here!", file=sys.stderr)
+
     messages = [{"role": "user", "content": args.p}]
 
-    while True:
+    for _ in range(MAX_TURNS):
         chat = client.chat.completions.create(
             model="anthropic/claude-haiku-4.5",
             messages=messages,
-            tools=[
-                {
-                    "type": "function",
-                    "function": {
-                        "name": "Read",
-                        "description": "Read and return the contents of a file",
-                        "parameters": {
-                            "type": "object",
-                            "properties": {
-                                "file_path": {
-                                    "type": "string",
-                                    "description": "The path to the file to read",
-                                }
-                            },
-                            "required": ["file_path"],
-                        },
-                    },
-                }
-            ],
+            max_tokens=4096,
+            tools=TOOLS,
         )
 
-        if not chat.choices or len(chat.choices) == 0:
+        if not chat.choices:
             raise RuntimeError("no choices in response")
 
-        response = chat.choices[0].message
-        response_message = chat.choices[0].message
-        message_dict = {
-            "role": response_message.role,
-            "content": response_message.content,
-        }
-        if hasattr(response_message, "tool_calls") and response_message.tool_calls:
-            message_dict["tool_calls"] = [
+        message = chat.choices[0].message
+        tool_calls = message.tool_calls or []
+
+        if not tool_calls:
+            print(message.content)
+            return
+
+        messages.append(message.model_dump(exclude_none=True))
+
+        for call in tool_calls:
+            result = run_tool(call.function.name, json.loads(call.function.arguments))
+            messages.append(
                 {
-                    "id": tc.id,
-                    "type": tc.type,
-                    "function": {
-                        "name": tc.function.name,
-                        "arguments": tc.function.arguments,
-                    },
+                    "role": "tool",
+                    "content": result,
+                    "tool_call_id": call.id,
                 }
-                for tc in response_message.tool_calls
-            ]
-        messages.append(message_dict)
-        if not message_dict.get("tool_calls"):
-            print(response.content)
-            break
-        for tc in response.tool_calls:
-            args_dict = json.loads(tc.function.arguments)
-            if tc.function.name == "Read":
-                with open(args_dict["file_path"], "r") as f:
-                    result = f.read()
-                    messages.append(
-                        {
-                            "role": "tool",
-                            "tool_call_id": tc.id,
-                            "content": result,
-                        }
-                    )
-            if tc.function.name == "Write":
-                with open(args_dict["file_path"], "w") as f:
-                    f.write(args_dict["content"])
-                    messages.append(
-                        {
-                            "role": "tool",
-                            "tool_call_id": tc.id,
-                            "content": f"Wrote to {args_dict['file_path']}",
-                        }
-                    )
+            )
+
+    raise RuntimeError(f"no final response after {MAX_TURNS} turns")
+
 
 if __name__ == "__main__":
     main()
